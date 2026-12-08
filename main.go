@@ -652,16 +652,22 @@ func (a *App) windowKind(hwnd uintptr) uint8 {
 // window) currently showing claude.ai. Its title is the page title ("Claude" or
 // "<chat name> - Claude"), which some browser versions prefix with the app name,
 // so match "Claude" anywhere; the web-app ID check keeps normal tabs out.
+var lastCandidateLog string
+
 func (a *App) isClaudeWebApp(hwnd uintptr) bool {
 	title := windowText(hwnd)
 	if !strings.Contains(title, "Claude") {
 		return false
 	}
 	id := windowAppID(hwnd)
-	if debugLog {
-		wvLog("web-app candidate %q appID=%q", title, id)
+	ok := isWebAppID(id)
+	if debugLog { // log each distinct candidate once, not on every timer tick
+		if line := fmt.Sprintf("%q appID=%q match=%v", title, id, ok); line != lastCandidateLog {
+			lastCandidateLog = line
+			wvLog("web-app candidate %s", line)
+		}
 	}
-	return isWebAppID(id)
+	return ok
 }
 
 var enumBest uintptr

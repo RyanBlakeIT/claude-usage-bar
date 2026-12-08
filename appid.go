@@ -2,9 +2,7 @@
 
 // Detection of installed web-app (PWA) windows. Chromium browsers run app windows
 // in the same process and window class as ordinary browser windows; what sets
-// them apart is the per-window AppUserModelID, which for an installed web app is
-// "<browser>._crx_<appId>[.<profile>]" (e.g. "MSEdge._crx_abc…",
-// "Chrome._crx_abc…"), while a normal browser window has none or "Chrome", "MSEdge"…
+// them apart is the per-window AppUserModelID; see isWebAppID for its forms.
 package main
 
 import (
@@ -86,7 +84,14 @@ func windowAppID(hwnd uintptr) string {
 }
 
 // isWebAppID reports whether an AppUserModelID belongs to an installed
-// Chromium web app rather than a regular browser window.
+// Chromium web app rather than a regular browser window. Two forms exist:
+//   - Chrome (and older Edge): "<browser>._crx_<appId>[.<profile>]"
+//   - Edge, which registers each web app as a Windows package:
+//     "<PackageFamilyName>!App", e.g. "claude.ai-18877962_4k56vfyhbf6dg!App"
+//
+// A regular browser window has no AUMID or a plain one ("MSEdge", "Chrome",
+// "Chrome.<profile>"), never "_crx_" or a package "!" separator. Callers have
+// already limited this to browser processes and Claude-titled windows.
 func isWebAppID(id string) bool {
-	return strings.Contains(strings.ToLower(id), "._crx_")
+	return strings.Contains(strings.ToLower(id), "._crx_") || strings.Contains(id, "!")
 }
