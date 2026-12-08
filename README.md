@@ -33,9 +33,15 @@ title bar**, plus a tray icon.
 
 ## Install
 
-1. Download `ClaudeUsageBar-win-x64.zip` from the
-   [Releases](../../releases) page and extract it anywhere.
-2. Keep **`ClaudeUsageBar.exe`** and **`WebView2Loader.dll`** in the same folder.
+1. Download the zip for your PC from the [Releases](../../releases) page and
+   extract it anywhere:
+   - `ClaudeUsageBar-win-x64.zip` for most Intel/AMD PCs
+   - `ClaudeUsageBar-win-arm64.zip` for Windows on ARM (Snapdragon / Copilot+ PCs)
+
+   Not sure? *Settings → System → About → System type* says "x64-based" or
+   "ARM-based".
+2. Keep **`ClaudeUsageBar.exe`** and **`WebView2Loader.dll`** together in the same
+   folder (the two must come from the same zip; they're architecture-specific).
 3. Run `ClaudeUsageBar.exe`. Windows SmartScreen may warn because the exe isn't
    code-signed: choose **More info → Run anyway**.
 4. A small window opens with the claude.ai login page. Sign in normally. Once your
@@ -122,28 +128,33 @@ Requirements: Go 1.24+ on Windows, and PowerShell.
 ./build.ps1
 ```
 
-This builds `dist\ClaudeUsageBar\ClaudeUsageBar.exe`, downloads the official
-`Microsoft.Web.WebView2` package from NuGet, copies its x64 `WebView2Loader.dll`
-next to the exe, and produces `dist\ClaudeUsageBar-win-x64.zip`.
-Pass `-WebView2Version 1.0.xxxx.xx` to pin a specific SDK version.
+This builds the exe for x64 and ARM64, downloads the official
+`Microsoft.Web.WebView2` package from NuGet, copies the matching
+`WebView2Loader.dll` next to each exe, and produces
+`dist\ClaudeUsageBar-win-x64.zip` and `dist\ClaudeUsageBar-win-arm64.zip`.
+Pass `-Arch x64` or `-Arch arm64` to build only one, and
+`-WebView2Version 1.0.xxxx.xx` to pin a specific SDK version.
 
 To build just the exe (from any OS):
 
 ```bash
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ClaudeUsageBar.exe .
+# or GOARCH=arm64 for Windows on ARM
 ```
 
-You'll still need a `WebView2Loader.dll` (x64) from the
+You'll still need the matching `WebView2Loader.dll` from the
 [Microsoft.Web.WebView2 NuGet package](https://www.nuget.org/packages/Microsoft.Web.WebView2)
-(`runtimes\win-x64\native\`) next to the exe.
+(`runtimes\win-x64\native\` or `runtimes\win-arm64\native\`) next to the exe.
 
-Pushing a tag like `v1.0.0` runs the GitHub Actions workflow, which builds the
-zip and attaches it to a GitHub Release.
+Pushing a tag like `v1.0.0` runs the GitHub Actions workflow, which builds both
+zips and attaches them to a GitHub Release (creating it, or updating one that
+already exists for that tag).
 
 ## Troubleshooting
 
 - **"Couldn't start the Microsoft Edge WebView2 engine"**: make sure
-  `WebView2Loader.dll` is next to the exe and the WebView2 Runtime is installed.
+  `WebView2Loader.dll` is next to the exe, came from the same zip (x64 vs ARM64),
+  and the WebView2 Runtime is installed.
   Set `"debugLog": true` and check `webview.log` for the failing step.
 - **Pill is in the wrong place**: drag it, or use *Reset title bar position*.
 - **Antivirus or SmartScreen warnings**: the exe is unsigned. You can build it
