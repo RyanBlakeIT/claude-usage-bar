@@ -1,8 +1,8 @@
 # Claude Usage Bar (unofficial)
 
 A tiny Windows tray app that shows your **claude.ai plan usage**, the same numbers
-as *claude.ai → Settings → Usage*, as a small pill on the **Claude desktop app's
-title bar**, plus a tray icon.
+as *claude.ai → Settings → Usage*, as a small pill on the title bar of the **Claude desktop app** or **claude.ai
+installed as a web app** in Edge or Chrome, plus a tray icon.
 
 ```
   5h [====    ] 42%   7d [==      ] 18%
@@ -14,11 +14,15 @@ title bar**, plus a tray icon.
 
 ## Features
 
-- **Title-bar pill** that follows the Claude desktop window, hides when it's
+- **Title-bar pill** that follows the Claude window, hides when it's
   minimized, and sits just above it (not on top of other apps).
+- **Works with the desktop app or the web app**: also attaches to claude.ai
+  installed as an app from Microsoft Edge or Google Chrome (not regular browser
+  tabs). Toggle it from the menu with *Also show on Claude web app*.
 - **Color-coded bars**: green under 50%, amber 50–79%, red 80% and up.
 - **Hover** the pill to see when each limit resets.
-- **Drag** the pill anywhere on the title bar (position is remembered).
+- **Drag** the pill anywhere on the title bar (position is remembered, separately
+  for the desktop app and the web app).
 - **Tray icon** showing your current 5-hour usage, with full details on hover.
 - **Organization switcher** for accounts that belong to more than one workspace.
 - **No pasting needed**: sign in once in an embedded browser window.
@@ -46,7 +50,7 @@ title bar**, plus a tray icon.
    code-signed: choose **More info → Run anyway**.
 4. A small window opens with the claude.ai login page. Sign in normally. Once your
    usage loads, the window hides itself and the pill appears on the Claude
-   desktop app's title bar.
+   desktop app's title bar (or the claude.ai web app's, if you use that).
 
 To start it automatically, right-click the tray icon and enable
 **Start with Windows**.
@@ -91,6 +95,9 @@ closed.
 | `offsetRight` / `offsetTop` | `150` / `6` | Pill position from the window's top-right corner, in DIPs (or just drag it) |
 | `showOverlay` | `true` | Show the pill on the title bar |
 | `targetProcess` | `"claude.exe"` | Process name of the Claude desktop app |
+| `webApps` | `true` | Also attach to claude.ai installed as a web app |
+| `webAppBrowsers` | `["msedge.exe", "chrome.exe"]` | Browsers whose web-app windows are checked (add e.g. `"brave.exe"` for other Chromium browsers) |
+| `webOffsetRight` / `webOffsetTop` | `230` / `5` | Pill position on web-app windows |
 | `userAgent` | Chrome UA | Manual accounts only: set this to the user-agent of the browser your `cf_clearance` cookie came from |
 | `debugLog` | `false` | Write a diagnostic `webview.log` next to `config.json` |
 
@@ -157,6 +164,12 @@ already exists for that tag).
   and the WebView2 Runtime is installed.
   Set `"debugLog": true` and check `webview.log` for the failing step.
 - **Pill is in the wrong place**: drag it, or use *Reset title bar position*.
+- **No pill on the claude.ai web app**: it only attaches to claude.ai *installed*
+  as an app (Edge: *… → Apps → Install Claude*; Chrome: *⋮ → Cast, save and share →
+  Install page as app*), not to a tab. Make sure *Also show on Claude web app* is
+  checked. With `"debugLog": true`, `webview.log` lists each candidate window and
+  its app ID. The usage numbers come from the account you signed into in this
+  app, not from the browser's session.
 - **Antivirus or SmartScreen warnings**: the exe is unsigned. You can build it
   yourself from this source if you prefer.
 - **Numbers stop updating**: your claude.ai session may have expired; click the

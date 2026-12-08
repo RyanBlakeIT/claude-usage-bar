@@ -35,6 +35,7 @@ const (
 	idRemove      = 105
 	idResetPos    = 106
 	idExit        = 107
+	idWebApps     = 108
 	idWebSignIn   = 109
 	idAccountBase = 200
 	idOrgBase     = 300
@@ -66,8 +67,9 @@ type App struct {
 	mainHwnd, overlay, dlg, dlgEdit uintptr
 	claude                          uintptr
 	claudePid                       uint32
+	claudeKind                      uint8 // kindDesktop or kindWebApp for a.claude
 	locHook, fgHook                 uintptr
-	pidCache                        map[uint32]bool
+	pidCache                        map[uint32]uint8
 	taskbarMsg                      uint32
 	trayIcon                        uintptr
 	tick                            int
@@ -105,7 +107,7 @@ type App struct {
 	dialogFont uintptr
 }
 
-var app = &App{pidCache: map[uint32]bool{}, scale: 1}
+var app = &App{pidCache: map[uint32]uint8{}, scale: 1}
 
 func main() {
 	runtime.LockOSThread()
@@ -568,21 +570,38 @@ func (a *App) redrawPill() {
 
 // ---------------- Claude window tracking ----------------
 
-func (a *App) isClaudePid(pid uint32) bool {
+// What a process (or window) is, for pill-attachment purposes.
+const (
+	kindNone    uint8 = iota
+	kindDesktop       // the Claude desktop app (cfg.TargetProcess)
+	kindBrowser       // a browser that may host claude.ai as an installed web app
+	kindWebApp        // (windows only) a claude.ai web-app window in such a browser
+)
+
+func (a *App) pidKind(pid uint32) uint8 {
 	if v, ok := a.pidCache[pid]; ok {
 		return v
 	}
 	if len(a.pidCache) > 512 {
-		a.pidCache = map[uint32]bool{}
+		a.pidCache = map[uint32]uint8{}
 	}
-	res := false
+	res := kindNone
 	h, _, _ := pOpenProcess.Call(PROCESS_QUERY_LIMITED_INFORMATION, 0, uintptr(pid))
 	if h != 0 {
 		buf := make([]uint16, 1024)
 		n := uint32(len(buf))
 		if r, _, _ := pQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
 			exe := filepath.Base(syscall.UTF16ToString(buf[:n]))
-			res = strings.EqualFold(exe, a.cfg.TargetProcess)
+			if strings.EqualFold(exe, a.cfg.TargetProcess) {
+				res = kindDesktop
+			} else {
+				for _, b := range a.cfg.WebAppBrowsers {
+					if strings.EqualFold(exe, b) {
+						res = kindBrowser
+						break
+					}
+				}
+			}
 		}
 		pCloseHandle.Call(h)
 	}
@@ -596,21 +615,53 @@ func windowPid(hwnd uintptr) uint32 {
 	return pid
 }
 
-func (a *App) isClaudeMain(hwnd uintptr) bool {
+func (a *App) isClaudeMain(hwnd uintptr) bool { return a.windowKind(hwnd) != kindNone }
+
+// windowKind reports whether hwnd is a main Claude window the pill can attach
+// to: kindDesktop for the desktop app, kindWebApp for claude.ai running as an
+// installed Edge/Chrome web app, kindNone otherwise.
+func (a *App) windowKind(hwnd uintptr) uint8 {
 	if v, _, _ := pIsWindowVisible.Call(hwnd); v == 0 {
-		return false
+		return kindNone
 	}
 	if o, _, _ := pGetWindow.Call(hwnd, GW_OWNER); o != 0 {
-		return false
+		return kindNone
 	}
 	if className(hwnd) != "Chrome_WidgetWin_1" {
-		return false
+		return kindNone
 	}
-	if !a.isClaudePid(windowPid(hwnd)) {
-		return false
+	kind := a.pidKind(windowPid(hwnd))
+	switch kind {
+	case kindDesktop:
+	case kindBrowser:
+		if !a.cfg.WebApps || !a.isClaudeWebApp(hwnd) {
+			return kindNone
+		}
+		kind = kindWebApp
+	default:
+		return kindNone
 	}
 	r := frameBounds(hwnd)
-	return r.Right-r.Left > 300 && r.Bottom-r.Top > 200
+	if r.Right-r.Left > 300 && r.Bottom-r.Top > 200 {
+		return kind
+	}
+	return kindNone
+}
+
+// isClaudeWebApp: a browser window that is an installed web app (not a tabbed
+// window) currently showing claude.ai. Its title is the page title ("Claude" or
+// "<chat name> - Claude"), which some browser versions prefix with the app name,
+// so match "Claude" anywhere; the web-app ID check keeps normal tabs out.
+func (a *App) isClaudeWebApp(hwnd uintptr) bool {
+	title := windowText(hwnd)
+	if !strings.Contains(title, "Claude") {
+		return false
+	}
+	id := windowAppID(hwnd)
+	if debugLog {
+		wvLog("web-app candidate %q appID=%q", title, id)
+	}
+	return isWebAppID(id)
 }
 
 var enumBest uintptr
@@ -635,15 +686,30 @@ func (a *App) findClaude() {
 	a.setClaude(enumBest)
 }
 
+// offsets returns the saved pill position for the kind of window it's on; the
+// desktop app and browser web-app windows have different title-bar layouts.
+func (a *App) offsets() (right, top *float64) {
+	if a.claudeKind == kindWebApp {
+		return &a.cfg.WebOffsetRight, &a.cfg.WebOffsetTop
+	}
+	return &a.cfg.OffsetRight, &a.cfg.OffsetTop
+}
+
 func (a *App) setClaude(hwnd uintptr) {
 	if hwnd == a.claude {
 		return
 	}
 	a.claude = hwnd
 	pid := uint32(0)
+	a.claudeKind = kindNone
 	if hwnd != 0 {
 		pid = windowPid(hwnd)
+		a.claudeKind = a.windowKind(hwnd)
+		if a.claudeKind == kindNone {
+			a.claudeKind = kindDesktop
+		}
 	}
+	a.lastRect = RECT{} // offsets differ between desktop and web-app windows
 	if pid != a.claudePid {
 		if a.locHook != 0 {
 			pUnhookWinEvent.Call(a.locHook)
@@ -734,8 +800,9 @@ func (a *App) reposition() {
 	b := frameBounds(c)
 	a.scale = float64(dpiForWindow(c)) / 96
 	w, h := a.measure()
-	x := b.Right - int32(math.Round(a.cfg.OffsetRight*a.scale)) - w
-	y := b.Top + int32(math.Round(a.cfg.OffsetTop*a.scale))
+	offR, offT := a.offsets()
+	x := b.Right - int32(math.Round(*offR*a.scale)) - w
+	y := b.Top + int32(math.Round(*offT*a.scale))
 	if x < b.Left+4 {
 		x = b.Left + 4
 	}
@@ -1017,7 +1084,8 @@ func overlayProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case WM_LBUTTONDOWN:
 		a.dragging, a.moved = true, false
 		pGetCursorPos.Call(uintptr(unsafe.Pointer(&a.dragStart)))
-		a.dragOffR, a.dragOffT = a.cfg.OffsetRight, a.cfg.OffsetTop
+		offR, offT := a.offsets()
+		a.dragOffR, a.dragOffT = *offR, *offT
 		pSetCapture.Call(hwnd)
 		return 0
 	case WM_MOUSEMOVE:
@@ -1029,8 +1097,9 @@ func overlayProc(hwnd, msg, wp, lp uintptr) uintptr {
 				a.moved = true
 			}
 			if a.moved {
-				a.cfg.OffsetRight = a.dragOffR - float64(dx)/a.scale
-				a.cfg.OffsetTop = a.dragOffT + float64(dy)/a.scale
+				offR, offT := a.offsets()
+				*offR = a.dragOffR - float64(dx)/a.scale
+				*offT = a.dragOffT + float64(dy)/a.scale
 				a.reposition()
 			}
 			return 0
@@ -1296,6 +1365,7 @@ func (a *App) showMenu() {
 
 	add(m, MF_SEPARATOR, 0, "")
 	add(m, MF_STRING|check(a.cfg.ShowOverlay), idOverlay, "Show on Claude title bar")
+	add(m, MF_STRING|check(a.cfg.WebApps), idWebApps, "Also show on Claude web app (Edge/Chrome)")
 	add(m, MF_STRING, idResetPos, "Reset title bar position")
 	add(m, MF_STRING|check(startupEnabled()), idStartup, "Start with Windows")
 	add(m, MF_SEPARATOR, 0, "")
@@ -1321,8 +1391,19 @@ func (a *App) command(id int) {
 		a.cfg.save()
 		a.reposition()
 	case id == idResetPos:
-		a.cfg.OffsetRight, a.cfg.OffsetTop = defOffsetRight, defOffsetTop
+		if a.claudeKind == kindWebApp {
+			a.cfg.WebOffsetRight, a.cfg.WebOffsetTop = defWebOffsetRight, defWebOffsetTop
+		} else {
+			a.cfg.OffsetRight, a.cfg.OffsetTop = defOffsetRight, defOffsetTop
+		}
 		a.cfg.save()
+		a.reposition()
+	case id == idWebApps:
+		a.cfg.WebApps = !a.cfg.WebApps
+		a.cfg.save()
+		a.pidCache = map[uint32]uint8{}
+		a.setClaude(0)
+		a.findClaude()
 		a.reposition()
 	case id == idStartup:
 		setStartup(!startupEnabled())
@@ -1414,7 +1495,7 @@ func mainProc(hwnd, msg, wp, lp uintptr) uintptr {
 		case timerTrack:
 			a.tick++
 			if a.tick%60 == 0 {
-				a.pidCache = map[uint32]bool{}
+				a.pidCache = map[uint32]uint8{}
 			}
 			if a.claude == 0 || a.tick%3 == 0 {
 				if a.claude == 0 || !a.isClaudeMain(a.claude) {

@@ -30,6 +30,10 @@ type Config struct {
 	OffsetTop      float64    `json:"offsetTop"`   // DIPs from Claude window's top edge
 	Theme          string     `json:"theme"`       // auto | dark | light
 	TargetProcess  string     `json:"targetProcess"`
+	WebApps        bool       `json:"webApps"`        // also attach to claude.ai installed as a web app
+	WebAppBrowsers []string   `json:"webAppBrowsers"` // browser processes whose web-app windows are checked
+	WebOffsetRight float64    `json:"webOffsetRight"` // like offsetRight/offsetTop, for web-app windows
+	WebOffsetTop   float64    `json:"webOffsetTop"`
 	UserAgent      string     `json:"userAgent"`
 	WebView2Loader string     `json:"webview2Loader,omitempty"` // cached path to a WebView2Loader.dll
 	DebugLog       bool       `json:"debugLog,omitempty"`       // write a diagnostic log (webview.log) next to config.json
@@ -38,7 +42,13 @@ type Config struct {
 const (
 	defOffsetRight = 150
 	defOffsetTop   = 6
+	// Edge/Chrome app windows keep their "..." menu and extension icons left of
+	// the caption buttons, so the pill sits further in by default.
+	defWebOffsetRight = 230
+	defWebOffsetTop   = 5
 )
+
+var defWebAppBrowsers = []string{"msedge.exe", "chrome.exe"}
 
 func configPath() string {
 	dir, err := os.UserConfigDir()
@@ -50,7 +60,8 @@ func configPath() string {
 
 func loadConfig() *Config {
 	c := &Config{RefreshSeconds: 120, ShowOverlay: true, OffsetRight: defOffsetRight,
-		OffsetTop: defOffsetTop, Theme: "auto", TargetProcess: "claude.exe"}
+		OffsetTop: defOffsetTop, Theme: "auto", TargetProcess: "claude.exe",
+		WebApps: true, WebOffsetRight: defWebOffsetRight, WebOffsetTop: defWebOffsetTop}
 	if b, err := os.ReadFile(configPath()); err == nil {
 		json.Unmarshal(b, c)
 	}
@@ -59,6 +70,9 @@ func loadConfig() *Config {
 	}
 	if c.TargetProcess == "" {
 		c.TargetProcess = "claude.exe"
+	}
+	if len(c.WebAppBrowsers) == 0 {
+		c.WebAppBrowsers = append([]string(nil), defWebAppBrowsers...)
 	}
 	var keep []*Account
 	for _, a := range c.Accounts {
