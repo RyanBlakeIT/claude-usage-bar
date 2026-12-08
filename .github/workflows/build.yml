@@ -21,10 +21,15 @@ jobs:
           go-version-file: go.mod
 
       # unsafeptr is off: hand-written COM interop legitimately converts uintptr.
-      - name: Vet
+      - name: Vet (x64)
+        env: { GOARCH: amd64 }
         run: go vet -unsafeptr=false ./...
 
-      - name: Build package
+      - name: Vet (arm64)
+        env: { GOARCH: arm64 }
+        run: go vet -unsafeptr=false ./...
+
+      - name: Build packages
         shell: pwsh
         run: ./build.ps1
 
@@ -33,9 +38,25 @@ jobs:
           name: ClaudeUsageBar-win-x64
           path: dist/ClaudeUsageBar-win-x64.zip
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeUsageBar-win-arm64
+          path: dist/ClaudeUsageBar-win-arm64.zip
+
+      # Creates the release for the tag, or, if one already exists (e.g. made by
+      # hand on GitHub), attaches/replaces the zips on it.
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/ClaudeUsageBar-win-x64.zip --title "${{ github.ref_name }}" --generate-notes
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = "dist/ClaudeUsageBar-win-x64.zip", "dist/ClaudeUsageBar-win-arm64.zip"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title $tag --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
