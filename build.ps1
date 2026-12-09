@@ -5,11 +5,16 @@
 #   ./build.ps1                            # x64 and arm64, latest WebView2 SDK
 #   ./build.ps1 -Arch arm64                # just one architecture
 #   ./build.ps1 -WebView2Version 1.0.2903.40
+#   ./build.ps1 -Version 1.2.0             # version stamped into the exe
+#
+# The app icon and version info come from winres\ and are compiled into
+# rsrc_windows_<arch>.syso files with go-winres, which `go build` links in.
 
 param(
     [ValidateSet("x64", "arm64")]
     [string[]]$Arch = @("x64", "arm64"),
-    [string]$WebView2Version = ""
+    [string]$WebView2Version = "",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,6 +24,22 @@ $goArch = @{ "x64" = "amd64"; "arm64" = "arm64" }
 
 if (Test-Path $distRoot) { Remove-Item -Recurse -Force $distRoot }
 New-Item -ItemType Directory -Force -Path $distRoot | Out-Null
+
+# Version: -Version, else the tag being built in GitHub Actions, else 0.0.0.
+if (-not $Version -and $env:GITHUB_REF_TYPE -eq "tag") { $Version = $env:GITHUB_REF_NAME }
+$Version = $Version.TrimStart("v", "V")
+if ($Version -notmatch '^\d+(\.\d+){0,3}$') { $Version = "0.0.0" }
+
+Write-Host "Embedding icon and version info ($Version)..."
+Get-ChildItem -Path $root -Filter "rsrc_windows_*.syso" | Remove-Item -Force
+$goWinres = "github.com/tc-hib/go-winres@v0.3.3"
+$winArchs = ($Arch | ForEach-Object { $goArch[$_] }) -join ","
+Push-Location $root
+try {
+    go run $goWinres make --in winres/winres.json --out rsrc --arch $winArchs `
+        --product-version $Version --file-version $Version
+    if ($LASTEXITCODE -ne 0) { throw "go-winres failed" }
+} finally { Pop-Location }
 
 # The NuGet package carries the loader for every architecture; download it once.
 Write-Host "Fetching Microsoft.Web.WebView2 from NuGet..."

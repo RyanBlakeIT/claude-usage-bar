@@ -146,9 +146,10 @@ func main() {
 
 func (a *App) run() {
 	cursor, _, _ := pLoadCursorW.Call(0, 32512)
+	iconBig, iconSmall := appIcons(a.hInst)
 	register := func(name string, proc uintptr, bg uintptr) {
 		wc := WNDCLASSEXW{LpfnWndProc: proc, HInstance: a.hInst, HCursor: cursor,
-			HbrBackground: bg, LpszClassName: u16(name)}
+			HbrBackground: bg, LpszClassName: u16(name), HIcon: iconBig, HIconSm: iconSmall}
 		wc.CbSize = uint32(unsafe.Sizeof(wc))
 		pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	}
@@ -1199,53 +1200,7 @@ func (a *App) makeIcon() uintptr {
 	if sz == 0 {
 		sz = 16
 	}
-	screen, _, _ := pGetDC.Call(0)
-	cdc, _, _ := pCreateCompatibleDC.Call(screen)
-	mdc, _, _ := pCreateCompatibleDC.Call(screen)
-	cbmp, _, _ := pCreateCompatibleBitmap.Call(screen, sz, sz)
-	mbmp, _, _ := pCreateBitmap.Call(sz, sz, 1, 1, 0)
-	oc, _, _ := pSelectObject.Call(cdc, cbmp)
-	om, _, _ := pSelectObject.Call(mdc, mbmp)
-	rc := RECT{0, 0, int32(sz), int32(sz)}
-	white, _, _ := pGetStockObject.Call(WHITE_BRUSH)
-	black, _, _ := pGetStockObject.Call(BLACK_BRUSH)
-	nullPen, _, _ := pGetStockObject.Call(NULL_PEN)
-
-	pFillRect.Call(mdc, uintptr(unsafe.Pointer(&rc)), white)
-	pSelectObject.Call(mdc, black)
-	pSelectObject.Call(mdc, nullPen)
-	pEllipse.Call(mdc, 0, 0, sz+1, sz+1)
-
-	pFillRect.Call(cdc, uintptr(unsafe.Pointer(&rc)), black)
-	br, _, _ := pCreateSolidBrush.Call(uintptr(col))
-	ob, _, _ := pSelectObject.Call(cdc, br)
-	pSelectObject.Call(cdc, nullPen)
-	pEllipse.Call(cdc, 0, 0, sz+1, sz+1)
-	frac := 0.66
-	if len(label) >= 3 {
-		frac = 0.5
-	}
-	font := makeFont(int32(float64(sz)*frac), 700, 4 /*ANTIALIASED*/)
-	of, _, _ := pSelectObject.Call(cdc, font)
-	pSetBkMode.Call(cdc, TRANSPARENT)
-	pSetTextColor.Call(cdc, uintptr(rgb(255, 255, 255)))
-	ts := textExtent(cdc, label)
-	textOut(cdc, (int32(sz)-ts.CX)/2, (int32(sz)-ts.CY)/2, label)
-	pSelectObject.Call(cdc, of)
-	pDeleteObject.Call(font)
-	pSelectObject.Call(cdc, ob)
-	pDeleteObject.Call(br)
-
-	pSelectObject.Call(cdc, oc)
-	pSelectObject.Call(mdc, om)
-	ii := ICONINFO{FIcon: 1, HbmMask: mbmp, HbmColor: cbmp}
-	icon, _, _ := pCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
-	pDeleteObject.Call(cbmp)
-	pDeleteObject.Call(mbmp)
-	pDeleteDC.Call(cdc)
-	pDeleteDC.Call(mdc)
-	pReleaseDC.Call(0, screen)
-	return icon
+	return renderTrayIcon(int(sz), label, col)
 }
 
 func (a *App) tooltip() string {

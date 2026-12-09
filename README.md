@@ -142,6 +142,11 @@ This builds the exe for x64 and ARM64, downloads the official
 Pass `-Arch x64` or `-Arch arm64` to build only one, and
 `-WebView2Version 1.0.xxxx.xx` to pin a specific SDK version.
 
+The app icon and version info (`winres\icon.ico`, `winres\winres.json`) are
+embedded with [go-winres](https://github.com/tc-hib/go-winres), which the script
+runs via `go run`, so there's nothing extra to install. Pass `-Version 1.2.0` to
+stamp a version; in GitHub Actions the release tag is used.
+
 To build just the exe (from any OS):
 
 ```bash
